@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Interrogation · Case Board</title>
+<style>
+  :root { --bg:#14120f; --card:#1f1b16; --ink:#efe6d4; --dim:#9a8f7c; --red:#c8423b; --amber:#d9a441; --green:#6fae6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 Georgia, "Times New Roman", serif; }
+  header { padding:20px 28px; border-bottom:1px solid #2c261e; display:flex; justify-content:space-between; align-items:baseline; }
+  h1 { margin:0; font-size:22px; letter-spacing:.08em; text-transform:uppercase; }
+  .sub { color:var(--dim); font-size:13px; }
+  main { display:grid; grid-template-columns: 360px 1fr; gap:20px; padding:20px 28px; }
+  .card { background:var(--card); border:1px solid #2c261e; border-radius:6px; padding:16px; margin-bottom:16px; }
+  .label { color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.1em; margin-bottom:8px; }
+  .meter { height:14px; background:#2c261e; border-radius:7px; overflow:hidden; }
+  .meter > div { height:100%; width:0; background:linear-gradient(90deg, var(--green), var(--amber), var(--red)); transition:width .6s; }
+  .phase { margin-top:8px; font-size:18px; text-transform:capitalize; }
+  .lie { padding:10px 12px; border-left:3px solid var(--amber); background:#18150f; margin-bottom:8px; border-radius:3px; }
+  .lie.broken { border-color:var(--red); color:var(--dim); text-decoration:line-through; }
+  .lie .ev { font-size:12px; color:var(--dim); text-decoration:none; display:block; }
+  .stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .stat b { display:block; font-size:22px; }
+  #transcript { max-height:72vh; overflow-y:auto; }
+  .line { margin:0 0 12px; }
+  .who { font-size:12px; text-transform:uppercase; letter-spacing:.1em; color:var(--dim); }
+  .suspect .txt { color:var(--ink); }
+  .detective .txt { color:#b8c7d9; font-style:italic; }
+  .tag { display:inline-block; font-size:11px; background:var(--red); color:#fff; border-radius:3px; padding:0 6px; margin-left:6px; font-style:normal; }
+  .cut { color:var(--dim); font-size:12px; }
+  .outcome { font-size:20px; color:var(--amber); }
+  .empty { color:var(--dim); }
+</style>
+</head>
+<body>
+<header>
+  <div><h1 id="title">The Interrogation</h1><div class="sub" id="suspect">Waiting for a call…</div></div>
+  <div class="sub" id="call"></div>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <div class="label">Suspect stress</div>
+      <div class="meter"><div id="meter"></div></div>
+      <div class="phase" id="phase">–</div>
+      <div class="outcome" id="outcome"></div>
+    </div>
+    <div class="card">
+      <div class="label">His lies</div>
+      <div id="lies"></div>
+    </div>
+    <div class="card stats">
+      <div class="stat"><span class="label">Time to first word p50</span><b id="p50">–</b></div>
+      <div class="stat"><span class="label">p95</span><b id="p95">–</b></div>
+      <div class="stat"><span class="label">Turns</span><b id="turns">0</b></div>
+      <div class="stat"><span class="label">Secret leaks</span><b id="leaks">0</b></div>
+    </div>
+  </section>
+  <section class="card">
+    <div class="label">Live transcript</div>
+    <div id="transcript"><p class="empty">Dial in to start the interrogation.</p></div>
+  </section>
+</main>
+<script>
+let lies = null;
+async function loadCase(id) {
+  const r = await fetch(`/api/cases/${id}`);
+  if (r.ok) lies = await r.json();
+}
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+async function tick() {
+  try {
+    const r = await fetch('/api/calls/latest');
+    if (!r.ok) return;
+    const s = await r.json();
+    if (!lies || lies.id !== s.case) await loadCase(s.case);
+    document.getElementById('title').textContent = lies ? lies.title : s.case;
+    document.getElementById('suspect').textContent = lies ? `Suspect: ${lies.suspect}` : '';
+    document.getElementById('call').textContent = `Call ${s.call_sid.slice(-6)} · ${Math.round(s.elapsed_s)}s`;
+    document.getElementById('meter').style.width = s.stress + '%';
+    document.getElementById('phase').textContent = s.phase;
+    document.getElementById('outcome').textContent =
+      s.outcome === 'confessed' ? 'Confession obtained' : s.outcome === 'lawyered' ? 'He lawyered up' : '';
+    if (lies) document.getElementById('lies').innerHTML = lies.pressure_points.map(p =>
+      `<div class="lie ${s.conceded.includes(p.id) ? 'broken' : ''}">${esc(p.claim)}<span class="ev">${esc(p.evidence)}</span></div>`).join('');
+    document.getElementById('p50').textContent = s.ttft_p50_ms ? Math.round(s.ttft_p50_ms) + ' ms' : '–';
+    document.getElementById('p95').textContent = s.ttft_p95_ms ? Math.round(s.ttft_p95_ms) + ' ms' : '–';
+    document.getElementById('turns').textContent = s.turns;
+    document.getElementById('leaks').textContent = s.leaks.length;
+    const t = document.getElementById('transcript');
+    const atBottom = t.scrollTop + t.clientHeight >= t.scrollHeight - 20;
+    t.innerHTML = s.transcript.map(l => `<p class="line ${l.who}"><span class="who">${l.who}</span>
+      ${(l.tags || []).map(x => `<span class="tag">${x === 'CONFESS' ? 'confessed' : x === 'LAWYER' ? 'lawyer' : 'lie broken'}</span>`).join('')}<br>
+      <span class="txt">${esc(l.text)}</span>${l.interrupted ? ' <span class="cut">(cut off)</span>' : ''}</p>`).join('');
+    if (atBottom) t.scrollTop = t.scrollHeight;
+  } catch (e) { /* server restarting */ }
+}
+setInterval(tick, 1000); tick();
+</script>
+</body>
+</html>
