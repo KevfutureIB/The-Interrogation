@@ -71,3 +71,56 @@ def test_openai_stream_parses_sse():
     out = asyncio.run(say(s, "your car left the garage"))
     assert out == "Fine. I moved the car."
     assert s.conceded == ["P1"]
+
+
+def test_mentioning_a_topic_is_not_enough():
+    s = Session(CASE, ScriptedLLM([]), mode="server")
+    asyncio.run(say(s, "Let's start with something simple, the parking garage."))
+    assert s.conceded == []
+    assert "circling" in s.messages[-2]["content"]
+    asyncio.run(say(s, "What was Nora doing last night?"))
+    assert s.conceded == []
+    asyncio.run(say(s, "Your Jaguar left at 10:52."))
+    assert s.conceded == ["P1"]
+
+
+def test_empty_model_reply_falls_back_to_the_scripted_line():
+    s = Session(CASE, ScriptedLLM([], default=""), mode="server")
+    out = asyncio.run(say(s, "We found your cufflink under the desk"))
+    assert out == CASE.pressure_by_id("P3").crack_line
+    out = asyncio.run(say(s, "Where were you?"))
+    assert out  # never dead air
+
+
+def test_retries_on_load_error_and_unsupported_reasoning_param():
+    seen = []
+    ok = "data: " + json.dumps({"choices": [{"delta": {"content": "Hello."}}]}) + "\n\ndata: [DONE]\n\n"
+
+    def handler(request):
+        body = json.loads(request.content)
+        seen.append("reasoning_effort" in body)
+        if len(seen) == 1:
+            return httpx.Response(500, text="<html>loading</html>")
+        if len(seen) == 2:
+            return httpx.Response(400, text="unknown field reasoning_effort")
+        return httpx.Response(200, text=ok)
+
+    import app.llm as llm_mod
+
+    async def fast_sleep(_):
+        return None
+
+    llm = OpenAICompatLLM(base_url="http://test/v1", model="gemma")
+    llm.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    orig = llm_mod.asyncio.sleep
+    llm_mod.asyncio.sleep = fast_sleep
+    try:
+        out = asyncio.run(_collect(llm))
+    finally:
+        llm_mod.asyncio.sleep = orig
+    assert out == "Hello."
+    assert seen == [True, True, False]
+
+
+async def _collect(llm):
+    return "".join([t async for t in llm.stream("sys", [{"role": "user", "content": "hi"}])])

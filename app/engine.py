@@ -118,6 +118,23 @@ def keyword_hits(case: Case, utterance: str) -> list[str]:
     return hits
 
 
+def _term_re(term: str) -> str:
+    return rf"(?<!\w){re.escape(term.lower())}(?:s|es|ed|ing|y|ies)?(?!\w)"
+
+
+def proof_hits(case: Case, utterance: str) -> list[str]:
+    """Pressure points the detective has actually proven by quoting a specific detail."""
+    u = utterance.lower()
+    hits = []
+    for p in case.pressure_points:
+        if p.proof:
+            if any(re.search(_term_re(t), u) for t in p.proof):
+                hits.append(p.id)
+        elif sum(bool(re.search(_term_re(k), u)) for k in p.keywords) >= 2:
+            hits.append(p.id)
+    return hits
+
+
 ACCUSATION_RE = re.compile(
     r"\b(you (killed|murdered|did it|did this)|murderer|killer|under arrest|you'?re arrested|arrest(ing)? you|"
     r"charg(e|ing) you)\b", re.I)
@@ -158,6 +175,8 @@ class Session:
     started_at: float = field(default_factory=time.time)
     mode: str = "model"  # "model": the LLM judges concessions; "server": rules decide, the LLM acts them out
     accusations: int = 0
+    fallbacks: int = 0  # turns where the model returned nothing and a scripted line was used
+    forced_line: str | None = None  # server mode: what to say if the model returns nothing usable
     _pending: dict | None = None
 
     def __post_init__(self):
@@ -194,31 +213,47 @@ class Session:
         return "\n".join(lines)
 
     def server_decide(self, said: str, candidates: list[str]) -> str:
-        """Rule-based mode for small models: the server decides, the LLM only performs it."""
+        """Rule-based mode for small models: the server decides, the LLM only performs it.
+
+        Mentioning a topic (keyword) only makes the suspect nervous. Quoting a specific detail of the
+        evidence (proof) makes him concede, one point per turn.
+        """
         accused = is_accusation(said)
-        open_cands = [c for c in candidates if c not in self.conceded]
-        name, directive = phase_for(self.stress)
+        proven = [c for c in proof_hits(self.case, said) if c not in self.conceded]
+        circling = [c for c in candidates if c not in self.conceded and c not in proven]
         if accused:
             self.accusations += 1
-        if open_cands:
-            p = self.case.pressure_by_id(open_cands[0])
+        self.forced_line = None
+        if proven:
+            p = self.case.pressure_by_id(proven[0])
             self.conceded.append(p.id)
             self.stress = min(100, self.stress + STRESS_PER_CONCESSION)
-            name, directive = phase_for(self.stress)
-            action = (f"The detective just caught you out with the evidence. Admit ONLY this point, reluctantly, "
-                      f"in your own words, similar to: \"{p.crack_line}\" Keep lying about everything else.")
+            self.forced_line = p.crack_line
+            action = (f"The detective just proved one of your lies. Admit ONLY this point, reluctantly, in your own "
+                      f"words, similar to: \"{p.crack_line}\" Keep lying about everything else.")
         elif accused and self.can_confess:
             self.outcome = "confessed"
             self.stress = 100
+            self.forced_line = self.case.confession
             action = f"You break. Confess now, in character, in two or three sentences: {self.case.confession}"
         elif accused and self.accusations >= 2:
             self.outcome = "lawyered"
+            self.forced_line = "I want my lawyer. This conversation is over, detective."
             action = "Refuse to say anything more. Demand your lawyer, coldly, in one sentence."
         elif accused:
             action = "Deny it firmly and warn that if they accuse you again without proof you want your lawyer."
+        elif circling:
+            p = self.case.pressure_by_id(circling[0])
+            action = (f"The detective is circling the topic of \"{p.claim}\" but hasn't quoted the evidence. "
+                      "Get a little nervous and deflect. Do NOT admit anything.")
         else:
             action = "Answer in character and stick to your cover story. Do not admit anything new."
-        return f"GAME STATE: you are {name}. {directive}\nINSTRUCTION: {action}"
+        name, directive = phase_for(self.stress)
+        admitted = [self.case.pressure_by_id(c).crack_line for c in self.conceded]
+        note = f"GAME STATE: you are {name}. {directive}\n"
+        if admitted:
+            note += "You have ALREADY admitted these; never deny them again: " + " / ".join(admitted) + "\n"
+        return note + f"INSTRUCTION: {action} Reply in one to three short spoken sentences."
 
     def summary(self) -> dict:
         ttfts = sorted(t.ttft_ms for t in self.turns if t.ttft_ms is not None)
@@ -234,6 +269,7 @@ class Session:
             "turns": len(self.turns),
             "leaks": sorted({l for t in self.turns for l in t.leaks}),
             "rejected_tags": sum(len(t.rejected) for t in self.turns),
+            "fallbacks": self.fallbacks,
             "ttft_p50_ms": p(0.5),
             "ttft_p95_ms": p(0.95),
             "elapsed_s": round(time.time() - self.started_at, 1),
@@ -319,6 +355,15 @@ class Session:
                 spoken.append(tail)
                 yield tail
             break
+        if not "".join(spoken).strip():
+            # Small models sometimes spend their whole budget thinking and return nothing.
+            # Never leave dead air on a phone call.
+            self.fallbacks += 1
+            fallback = self.forced_line or "I've told you everything I know, detective."
+            if ttft is None:
+                ttft = (time.perf_counter() - t0) * 1000
+            spoken.append(fallback)
+            yield fallback
         self._finish_turn("".join(spoken), accepted, rejected, ttft, t0)
 
     def _finish_turn(self, text: str, accepted, rejected, ttft, t0, interrupted: bool = False):

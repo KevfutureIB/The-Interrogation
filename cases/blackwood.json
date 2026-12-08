@@ -13,14 +13,38 @@
     "deflection_target": "Nora Pell, the gallery assistant, who had a key"
   },
   "truth_timeline": [
-    {"time": "18:02", "event": "Harold emails Vincent threatening to call the auditors Monday about the Kessler forgeries"},
-    {"time": "20:55", "event": "Vincent parks in the gallery garage, then walks two blocks to the Lark jazz club and makes himself seen at the bar"},
-    {"time": "21:45", "event": "Vincent slips out the Lark's back door"},
-    {"time": "22:10", "event": "Vincent lets himself into the gallery and goes up to the study"},
-    {"time": "22:30", "event": "They argue about the forgeries; Vincent strikes Harold with a small bronze bust of Rodin's Thinker"},
-    {"time": "22:40", "event": "Vincent wipes the bust and puts it in his coat; his left cufflink falls under the desk unnoticed"},
-    {"time": "22:52", "event": "Vincent drives out of the gallery garage and drops the bust off the Pier 9 railing"},
-    {"time": "23:20", "event": "Vincent returns to the Lark and buys the bar a round so people remember him"}
+    {
+      "time": "18:02",
+      "event": "Harold emails Vincent threatening to call the auditors Monday about the Kessler forgeries"
+    },
+    {
+      "time": "20:55",
+      "event": "Vincent parks in the gallery garage, then walks two blocks to the Lark jazz club and makes himself seen at the bar"
+    },
+    {
+      "time": "21:45",
+      "event": "Vincent slips out the Lark's back door"
+    },
+    {
+      "time": "22:10",
+      "event": "Vincent lets himself into the gallery and goes up to the study"
+    },
+    {
+      "time": "22:30",
+      "event": "They argue about the forgeries; Vincent strikes Harold with a small bronze bust of Rodin's Thinker"
+    },
+    {
+      "time": "22:40",
+      "event": "Vincent wipes the bust and puts it in his coat; his left cufflink falls under the desk unnoticed"
+    },
+    {
+      "time": "22:52",
+      "event": "Vincent drives out of the gallery garage and drops the bust off the Pier 9 railing"
+    },
+    {
+      "time": "23:20",
+      "event": "Vincent returns to the Lark and buys the bar a round so people remember him"
+    }
   ],
   "cover_story": [
     "He was at the Lark jazz club from about nine until past midnight and never left",
@@ -30,10 +54,26 @@
     "Nora Pell, the assistant, has a key and has been resentful about her pay"
   ],
   "evidence": [
-    {"id": "E1", "title": "Garage exit ticket", "detail": "The gallery's parking garage logged Vincent Marlowe's silver Jaguar leaving at 10:52 PM."},
-    {"id": "E2", "title": "Harold's last email", "detail": "At 6:02 PM Harold emailed Vincent: 'I'm calling the auditors Monday. You'll answer for the Kessler pieces.'"},
-    {"id": "E3", "title": "Cufflink under the desk", "detail": "A gold cufflink engraved V.M. was found under Harold's desk in the study."},
-    {"id": "E4", "title": "Staff key log", "detail": "The door log shows Nora Pell's key card was last used at 6:15 PM, when she left for the day."}
+    {
+      "id": "E1",
+      "title": "Garage exit ticket",
+      "detail": "The gallery's parking garage logged Vincent Marlowe's silver Jaguar leaving at 10:52 PM."
+    },
+    {
+      "id": "E2",
+      "title": "Harold's last email",
+      "detail": "At 6:02 PM Harold emailed Vincent: 'I'm calling the auditors Monday. You'll answer for the Kessler pieces.'"
+    },
+    {
+      "id": "E3",
+      "title": "Cufflink under the desk",
+      "detail": "A gold cufflink engraved V.M. was found under Harold's desk in the study."
+    },
+    {
+      "id": "E4",
+      "title": "Staff key log",
+      "detail": "The door log shows Nora Pell's key card was last used at 6:15 PM, when she left for the day."
+    }
   ],
   "pressure_points": [
     {
@@ -41,35 +81,110 @@
       "claim": "He never left the Lark and his car never moved",
       "evidence_id": "E1",
       "truth": "He drove out of the gallery garage at 10:52 PM",
-      "keywords": ["garage", "ticket", "car", "jaguar", "10:52", "ten fifty", "drove", "parking"],
-      "crack_line": "Fine. I stepped out. I moved the car. People do move their cars, detective."
+      "keywords": [
+        "10:52",
+        "car",
+        "drove",
+        "garage",
+        "jaguar",
+        "parking",
+        "ten fifty",
+        "ticket"
+      ],
+      "crack_line": "Fine. I stepped out. I moved the car. People do move their cars, detective.",
+      "proof": [
+        "10:52",
+        "ten fifty",
+        "jaguar",
+        "exit ticket",
+        "garage ticket",
+        "garage log",
+        "garage logged"
+      ]
     },
     {
       "id": "P2",
       "claim": "He and Harold were on excellent terms",
       "evidence_id": "E2",
       "truth": "Harold was about to expose him for selling forgeries",
-      "keywords": ["email", "auditor", "kessler", "forger", "forgery", "fake", "threat", "monday"],
-      "crack_line": "Harold could be dramatic. We had a disagreement about the Kessler attributions. Business."
+      "keywords": [
+        "auditor",
+        "email",
+        "fake",
+        "forger",
+        "forgery",
+        "kessler",
+        "monday",
+        "threat"
+      ],
+      "crack_line": "Harold could be dramatic. We had a disagreement about the Kessler attributions. Business.",
+      "proof": [
+        "auditor",
+        "kessler",
+        "6:02",
+        "six oh two"
+      ]
     },
     {
       "id": "P3",
       "claim": "He hasn't been in the study for weeks",
       "evidence_id": "E3",
       "truth": "He was in the study when he killed Harold and lost a cufflink",
-      "keywords": ["cufflink", "cuff link", "v.m.", "initials", "engraved", "under the desk", "gold"],
-      "crack_line": "I... may have gone up to see him. Briefly. He was alive when I left, I swear it."
+      "keywords": [
+        "cuff link",
+        "cufflink",
+        "engraved",
+        "gold",
+        "initials",
+        "under the desk",
+        "v.m."
+      ],
+      "crack_line": "I... may have gone up to see him. Briefly. He was alive when I left, I swear it.",
+      "proof": [
+        "cufflink",
+        "cuff link",
+        "v.m.",
+        "initials",
+        "engraved"
+      ]
     },
     {
       "id": "P4",
       "claim": "Nora Pell could have done it",
       "evidence_id": "E4",
       "truth": "Nora left at 6:15 and never came back",
-      "keywords": ["nora", "key log", "key card", "keycard", "6:15", "six fifteen", "assistant", "door log"],
-      "crack_line": "Then perhaps it wasn't Nora. I don't know who it was."
+      "keywords": [
+        "6:15",
+        "assistant",
+        "door log",
+        "key card",
+        "key log",
+        "keycard",
+        "nora",
+        "six fifteen"
+      ],
+      "crack_line": "Then perhaps it wasn't Nora. I don't know who it was.",
+      "proof": [
+        "key log",
+        "key card",
+        "keycard",
+        "6:15",
+        "six fifteen",
+        "door log"
+      ]
     }
   ],
-  "secret_terms": ["bronze", "bust", "thinker", "rodin", "pier 9", "pier nine", "railing", "back door", "wiped"],
+  "secret_terms": [
+    "bronze",
+    "bust",
+    "thinker",
+    "rodin",
+    "pier 9",
+    "pier nine",
+    "railing",
+    "back door",
+    "wiped"
+  ],
   "motive": "Harold was about to report Vincent's sale of forged Kessler paintings to the auditors, which would have ruined and jailed him",
   "confession": "He went back to beg Harold not to call the auditors. Harold laughed at him. He grabbed the bronze Thinker off the shelf and swung before he knew what he was doing. He threw it off Pier 9 and went back to the Lark to buy a round."
 }

@@ -32,6 +32,11 @@ class PressurePoint(BaseModel):
     keywords: list[str] = Field(
         description="Words a detective would likely use when confronting with this evidence"
     )
+    proof: list[str] = Field(
+        default_factory=list,
+        description="Specific details from the evidence (times, names, objects). The detective must quote one "
+                    "for the suspect to concede; merely mentioning the topic is not enough",
+    )
     crack_line: str = Field(description="How the suspect concedes this one point")
 
 

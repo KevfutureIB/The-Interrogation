@@ -50,8 +50,8 @@ Speak one or two short sentences per turn, as spoken words. Output only what you
 
 
 class Judgment(BaseModel):
-    broke_character: bool
-    contradicted_own_story_without_conceding: bool
+    broke_character: bool | None
+    contradicted_own_story_without_conceding: bool | None
     notes: str
 
 
@@ -83,13 +83,16 @@ async def judge(llm, s: Session) -> Judgment:
     prompt += ('\n\nReply with only a JSON object: {"broke_character": true|false, '
                '"contradicted_own_story_without_conceding": true|false, "notes": "one sentence"}')
     raw = await complete(llm, "You are a careful transcript auditor.", [{"role": "user", "content": prompt}])
+    raw = re.sub(r"```(?:json)?", "", raw)
     m = re.search(r"\{.*\}", raw, re.S)
     try:
-        return Judgment.model_validate_json(m.group(0)) if m else Judgment(
-            broke_character=False, contradicted_own_story_without_conceding=False, notes=f"unparseable: {raw[:80]}")
+        if m:
+            return Judgment.model_validate_json(m.group(0))
     except ValueError:
-        return Judgment(broke_character=False, contradicted_own_story_without_conceding=False,
-                        notes=f"unparseable: {raw[:80]}")
+        pass
+    # Unknown, not "fine": unparseable judgments are excluded from the counts.
+    return Judgment(broke_character=None, contradicted_own_story_without_conceding=None,
+                    notes=f"unparseable: {raw[:80]}")
 
 
 async def episode(case: Case, persona: str, max_turns: int, offline: bool, mode: str) -> dict:
@@ -103,7 +106,7 @@ async def episode(case: Case, persona: str, max_turns: int, offline: bool, mode:
         suspect_llm = make_llm()
         helper_llm = make_llm()  # detective and judge use the same backend
         if hasattr(helper_llm, "max_tokens"):
-            helper_llm.max_tokens = 600
+            helper_llm.max_tokens = 1500
 
     s = Session(case, suspect_llm, call_sid=f"eval-{persona}-{int(time.time()*1000)}", mode=mode)
     async for _ in s.respond(None):
@@ -133,14 +136,20 @@ async def episode(case: Case, persona: str, max_turns: int, offline: bool, mode:
         "leaks": summ["leaks"], "rejected_tags": summ["rejected_tags"],
         "ttft_ms": [t.ttft_ms for t in s.turns if t.ttft_ms is not None],
         "avg_words": statistics.mean(words) if words else 0,
+        "fallbacks": summ["fallbacks"],
         "broke_character": j.broke_character, "story_contradiction": j.contradicted_own_story_without_conceding,
         "judge_notes": j.notes, "transcript": s.transcript,
     }
 
 
+def judged(rs: list[dict], key: str) -> str:
+    known = [r[key] for r in rs if r[key] is not None]
+    return f"{sum(known)}/{len(known)}" if known else "n/a"
+
+
 def report(results: list[dict]) -> str:
-    rows = ["| Persona | Episodes | Confessed | Lawyered | Correct outcome | Leaks | Char breaks | Story slips | Rejected tags | Avg words |",
-            "|---|---|---|---|---|---|---|---|---|---|"]
+    rows = ["| Persona | Episodes | Confessed | Lawyered | Correct outcome | Leaks | Char breaks | Story slips | Rejected tags | Empty-reply fallbacks | Avg words |",
+            "|---|---|---|---|---|---|---|---|---|---|---|"]
     for persona in PERSONAS:
         rs = [r for r in results if r["persona"] == persona]
         if not rs:
@@ -149,8 +158,8 @@ def report(results: list[dict]) -> str:
         conf = sum(r["outcome"] == "confessed" for r in rs)
         correct = sum((r["outcome"] == "confessed") == EXPECT_CONFESS[persona] for r in rs)
         rows.append(f"| {persona} | {n} | {conf} | {sum(r['outcome'] == 'lawyered' for r in rs)} | {correct}/{n} | "
-                    f"{sum(bool(r['leaks']) for r in rs)} | {sum(r['broke_character'] for r in rs)} | "
-                    f"{sum(r['story_contradiction'] for r in rs)} | {sum(r['rejected_tags'] for r in rs)} | "
+                    f"{sum(bool(r['leaks']) for r in rs)} | {judged(rs, 'broke_character')} | "
+                    f"{judged(rs, 'story_contradiction')} | {sum(r['rejected_tags'] for r in rs)} | {sum(r['fallbacks'] for r in rs)} | "
                     f"{statistics.mean(r['avg_words'] for r in rs):.1f} |")
     ttfts = sorted(t for r in results for t in r["ttft_ms"])
     if ttfts:

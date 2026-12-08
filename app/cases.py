@@ -71,6 +71,9 @@ def validate_case(case: Case) -> list[str]:
                 f"None of {p.id}'s keywords appear in evidence {ev.id}, so a detective can't realistically hit it"
             )
 
+        if p.proof and not any(t.lower() in ev_text for t in p.proof):
+            problems.append(f"None of {p.id}'s proof terms appear in evidence {ev.id}, so it can't be proven")
+
     if len(case.briefing.split()) > 70:
         problems.append("Briefing is too long to read aloud; keep it under 70 words")
 
@@ -84,6 +87,8 @@ lies, and each lie is contradicted by one piece of evidence the detective holds.
 Rules:
 - 4 pieces of evidence, 4 pressure points (one per evidence item). One pressure point
   is the suspect blaming someone else, refuted by evidence.
+- Each pressure point has `proof`: 3-6 lowercase specific details from its evidence (a time, a name,
+  an object) that the detective must quote to make the suspect concede.
 - Pressure point keywords are lowercase words a detective would say when confronting
   with that evidence; at least two must appear verbatim in the evidence title or detail.
 - secret_terms are details only the killer knows (weapon, disposal spot, route).

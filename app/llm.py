@@ -53,7 +53,8 @@ class OpenAICompatLLM:
         self.base_url = (base_url or os.getenv("OPENAI_BASE_URL", "http://127.0.0.1:1234/v1")).rstrip("/")
         self.model = model or os.getenv("OPENAI_MODEL", "local-model")
         self.api_key = api_key or os.getenv("OPENAI_API_KEY", "lm-studio")
-        self.max_tokens = int(os.getenv("OPENAI_MAX_TOKENS", "200"))
+        self.max_tokens = int(os.getenv("OPENAI_MAX_TOKENS", "400"))
+        self.reasoning_effort = os.getenv("OPENAI_REASONING_EFFORT", "none") or None
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=5.0))
 
     @staticmethod
@@ -74,22 +75,36 @@ class OpenAICompatLLM:
 
         body = {"model": self.model, "messages": self.to_chat(system, messages), "stream": True,
                 "max_tokens": self.max_tokens, "temperature": 0.8}
+        if self.reasoning_effort:
+            # Thinking adds seconds of silence on a phone call and can eat the whole token budget.
+            body["reasoning_effort"] = self.reasoning_effort
         headers = {"Authorization": f"Bearer {self.api_key}"}
-        async with self.http.stream("POST", f"{self.base_url}/chat/completions", json=body, headers=headers) as r:
-            if r.status_code != 200:
-                raise RuntimeError(f"LLM endpoint returned {r.status_code}: {(await r.aread())[:300]!r}")
-            async for line in r.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                try:
-                    delta = json.loads(data)["choices"][0].get("delta") or {}
-                except (json.JSONDecodeError, KeyError, IndexError):
-                    continue
-                if delta.get("content"):  # reasoning tokens, if any, arrive in other fields and are skipped
-                    yield delta["content"]
+        for attempt in range(3):
+            async with self.http.stream("POST", f"{self.base_url}/chat/completions", json=body,
+                                        headers=headers) as r:
+                if r.status_code != 200:
+                    detail = (await r.aread())[:300]
+                    if r.status_code == 400 and "reasoning_effort" in body:
+                        body.pop("reasoning_effort")  # server doesn't support it; retry without
+                        self.reasoning_effort = None
+                        continue
+                    if r.status_code >= 500 and attempt < 2:  # e.g. model still loading
+                        await asyncio.sleep(1.5 * (attempt + 1))
+                        continue
+                    raise RuntimeError(f"LLM endpoint returned {r.status_code}: {detail!r}")
+                async for line in r.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        delta = json.loads(data)["choices"][0].get("delta") or {}
+                    except (json.JSONDecodeError, KeyError, IndexError):
+                        continue
+                    if delta.get("content"):  # reasoning tokens arrive in other fields and are skipped
+                        yield delta["content"]
+                return
 
 
 def make_llm() -> "LLM":
