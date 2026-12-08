@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from .cases import list_cases, load_case
 from .engine import Session
-from .llm import LLM, ClaudeLLM, ScriptedLLM
+from .llm import LLM, ScriptedLLM, default_mode, make_llm
 
 log = logging.getLogger("interrogation")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -41,7 +41,7 @@ def llm_factory() -> LLM:
             ("cufflink", "<<P3>>I... may have gone up to see him. He was alive when I left."),
             ("killed", "<<CONFESS>>He laughed at me, detective. I didn't mean to... I just swung."),
         ], default="I was at the Lark all night, detective. Ask anyone.", token_delay=0.02)
-    return ClaudeLLM()
+    return make_llm()
 
 
 # ---------------------------------------------------------------- Twilio webhooks
@@ -115,7 +115,7 @@ def epilogue_for(session: Session) -> str:
         return (f"Case closed. {session.case.suspect.name} confessed after {mins} minutes. "
                 f"You broke {n} of his {total} lies. Fine work, detective.")
     return (f"{session.case.suspect.name} lawyered up. You broke {n} of {total} lies before you accused him. "
-            "You need at least three to make him crack. Call back and try again.")
+            "You need at least three before he'll crack. Call back and try again.")
 
 
 class RelayConnection:
@@ -195,7 +195,8 @@ class RelayConnection:
         kind = msg.get("type")
         if kind == "setup":
             case_id = (msg.get("customParameters") or {}).get("case", DEFAULT_CASE)
-            self.session = Session(load_case(case_id), self.llm, call_sid=msg.get("callSid", "local"))
+            self.session = Session(load_case(case_id), self.llm, call_sid=msg.get("callSid", "local"),
+                                   mode=default_mode())
             SESSIONS[self.session.call_sid] = self.session
             log.info("call %s started, case %s", self.session.call_sid, case_id)
             self.start_turn(None)  # opening line queues behind the welcome greeting

@@ -74,6 +74,24 @@ are fed back to the model to repair:
 python -m scripts.gen_case "a lighthouse keeper on a stormy island" lighthouse
 ```
 
+## Pick your LLM
+
+The suspect runs on any of these, set with environment variables:
+
+| Backend | Settings | Cost |
+|---|---|---|
+| LM Studio (local, e.g. Gemma) | `LLM_BACKEND=openai` `OPENAI_BASE_URL=http://127.0.0.1:1234/v1` `OPENAI_MODEL=<model id>` | Free |
+| Gemini API free tier | `LLM_BACKEND=openai` `OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai` `OPENAI_MODEL=gemini-3.8-flash` `OPENAI_API_KEY=<key>` | Free tier |
+| Claude | `LLM_BACKEND=claude` `ANTHROPIC_API_KEY=<key>` | Paid |
+
+Two concession modes, chosen automatically and overridable with `CONCESSION_MODE`:
+
+- **model** (default for Claude): the LLM judges whether it has been cornered and emits a control tag;
+  the server verifies it.
+- **server** (default for OpenAI-compatible backends, built for small local models): the server
+  decides every move with retrieval and rules (evidence hit, accusation, lawyer warning, confession)
+  and the LLM only acts it out. Small models never have to follow a tag protocol.
+
 ## Evals
 
 `evals/run_eval.py` runs simulated detectives against the real suspect and scores the suspect:
@@ -96,9 +114,9 @@ python -m evals.run_eval --episodes 5
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env   # fill in ANTHROPIC_API_KEY and PUBLIC_HOST
+cp .env.example .env   # pick a backend (see above) and set PUBLIC_HOST
 uvicorn app.server:app --port 8080
-ngrok http 8080        # or deploy the Dockerfile anywhere with a public HTTPS URL
+cloudflared tunnel --url http://localhost:8080   # free public HTTPS URL; or ngrok, or deploy the Dockerfile
 ```
 
 Point your Twilio number's voice webhook at `https://<PUBLIC_HOST>/twiml` (HTTP POST).

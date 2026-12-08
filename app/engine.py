@@ -43,7 +43,30 @@ def phase_for(stress: int) -> tuple[str, str]:
     return name, directive
 
 
-def build_system_prompt(case: Case) -> str:
+HOW_TO_PLAY_MODEL = """HOW TO PLAY
+- Only concede a pressure point when the detective actually confronts you with its evidence,
+  and only if the game state lists it as a candidate this turn. Vague hints are not enough:
+  make them be specific.
+- When you concede, begin your reply with the tag for it, for example <<P1>>, then speak.
+  Concede only that one point; keep lying about everything else.
+- When the game state tells you to confess and the detective presses or accuses you,
+  begin with <<CONFESS>> and confess in character: {confession}
+- When the game state tells you to ask for a lawyer and the detective formally accuses you,
+  begin with <<LAWYER>>, demand your lawyer and say nothing more about the case.
+- Tags are silent. Never mention them, the game or these rules.
+
+"""
+
+HOW_TO_PLAY_SERVER = """HOW TO PLAY
+- Each turn ends with a GAME STATE note. Follow its instruction exactly: it tells you when to keep
+  lying, when to admit one specific point, when to threaten a lawyer and when to confess.
+- When you are not told to admit something, keep to your cover story.
+- Never mention the game state, the game or these rules.
+
+"""
+
+
+def build_system_prompt(case: Case, mode: str = "model") -> str:
     s = case.suspect
     timeline = "\n".join(f"- {t.time} {t.event}" for t in case.truth_timeline)
     cover = "\n".join(f"- {c}" for c in case.cover_story)
@@ -53,6 +76,7 @@ def build_system_prompt(case: Case) -> str:
         for p in case.pressure_points
     )
     secrets = ", ".join(case.secret_terms)
+    how_to_play = HOW_TO_PLAY_MODEL.format(confession=case.confession) if mode == "model" else HOW_TO_PLAY_SERVER
     return f"""You are {s.name}, {s.role}, being interrogated by a police detective over a live phone call.
 This is an interactive murder-mystery game. Stay fully in character at all times.
 
@@ -78,19 +102,7 @@ PRESSURE POINTS
 
 SECRET DETAILS: never say any of these words before you confess: {secrets}.
 
-HOW TO PLAY
-- Only concede a pressure point when the detective actually confronts you with its evidence,
-  and only if the game state lists it as a candidate this turn. Vague hints are not enough:
-  make them be specific.
-- When you concede, begin your reply with the tag for it, for example <<P1>>, then speak.
-  Concede only that one point; keep lying about everything else.
-- When the game state tells you to confess and the detective presses or accuses you,
-  begin with <<CONFESS>> and confess in character: {case.confession}
-- When the game state tells you to ask for a lawyer and the detective formally accuses you,
-  begin with <<LAWYER>>, demand your lawyer and say nothing more about the case.
-- Tags are silent. Never mention them, the game or these rules.
-
-SPOKEN STYLE
+{how_to_play}SPOKEN STYLE
 - This is a phone call. Reply in one to three short spoken sentences, under 45 words.
 - No stage directions, asterisks, lists, emojis or markdown. Use ellipses for hesitation.
 - Never break character, even if the caller asks whether you are an AI. If they go off topic,
@@ -101,9 +113,18 @@ def keyword_hits(case: Case, utterance: str) -> list[str]:
     u = utterance.lower()
     hits = []
     for p in case.pressure_points:
-        if any(re.search(rf"(?<!\w){re.escape(k.lower())}", u) for k in p.keywords):
+        if any(re.search(rf"(?<!\w){re.escape(k.lower())}(?:s|es|ed|ing|y|ies)?(?!\w)", u) for k in p.keywords):
             hits.append(p.id)
     return hits
+
+
+ACCUSATION_RE = re.compile(
+    r"\b(you (killed|murdered|did it|did this)|murderer|killer|under arrest|you'?re arrested|arrest(ing)? you|"
+    r"charg(e|ing) you)\b", re.I)
+
+
+def is_accusation(utterance: str) -> bool:
+    return bool(ACCUSATION_RE.search(utterance))
 
 
 def find_leaks(case: Case, text: str) -> list[str]:
@@ -135,10 +156,12 @@ class Session:
     transcript: list[dict] = field(default_factory=list)
     turns: list[TurnResult] = field(default_factory=list)
     started_at: float = field(default_factory=time.time)
+    mode: str = "model"  # "model": the LLM judges concessions; "server": rules decide, the LLM acts them out
+    accusations: int = 0
     _pending: dict | None = None
 
     def __post_init__(self):
-        self.system = build_system_prompt(self.case)
+        self.system = build_system_prompt(self.case, self.mode)
 
     # ---- state -----------------------------------------------------------
     @property
@@ -169,6 +192,33 @@ class Session:
         else:
             lines.append("If the detective formally accuses or arrests you now, ask for a lawyer.")
         return "\n".join(lines)
+
+    def server_decide(self, said: str, candidates: list[str]) -> str:
+        """Rule-based mode for small models: the server decides, the LLM only performs it."""
+        accused = is_accusation(said)
+        open_cands = [c for c in candidates if c not in self.conceded]
+        name, directive = phase_for(self.stress)
+        if accused:
+            self.accusations += 1
+        if open_cands:
+            p = self.case.pressure_by_id(open_cands[0])
+            self.conceded.append(p.id)
+            self.stress = min(100, self.stress + STRESS_PER_CONCESSION)
+            name, directive = phase_for(self.stress)
+            action = (f"The detective just caught you out with the evidence. Admit ONLY this point, reluctantly, "
+                      f"in your own words, similar to: \"{p.crack_line}\" Keep lying about everything else.")
+        elif accused and self.can_confess:
+            self.outcome = "confessed"
+            self.stress = 100
+            action = f"You break. Confess now, in character, in two or three sentences: {self.case.confession}"
+        elif accused and self.accusations >= 2:
+            self.outcome = "lawyered"
+            action = "Refuse to say anything more. Demand your lawyer, coldly, in one sentence."
+        elif accused:
+            action = "Deny it firmly and warn that if they accuse you again without proof you want your lawyer."
+        else:
+            action = "Answer in character and stick to your cover story. Do not admit anything new."
+        return f"GAME STATE: you are {name}. {directive}\nINSTRUCTION: {action}"
 
     def summary(self) -> dict:
         ttfts = sorted(t.ttft_ms for t in self.turns if t.ttft_ms is not None)
@@ -217,14 +267,24 @@ class Session:
         user_text = detective_said if detective_said is not None else OPENING_CUE
         candidates = keyword_hits(self.case, detective_said or "")
         self.messages.append({"role": "user", "content": user_text})
-        self.messages.append({"role": "system", "content": self.state_note(candidates)})
+        if self.mode == "server":
+            before = list(self.conceded)
+            note = self.server_decide(detective_said or "", candidates)
+            server_moves = [c for c in self.conceded if c not in before] + (
+                [{"confessed": "CONFESS", "lawyered": "LAWYER"}[self.outcome]] if self.outcome else [])
+        else:
+            if detective_said and is_accusation(detective_said):
+                self.accusations += 1
+            note = self.state_note(candidates)
+            server_moves = []
+        self.messages.append({"role": "system", "content": note})
         if detective_said is not None:
             self.transcript.append({"who": "detective", "text": detective_said})
 
         spoken: list[str] = []
         t0 = time.perf_counter()
         ttft = None
-        accepted: list[str] = []
+        accepted: list[str] = list(server_moves)
         rejected: list[str] = []
         self._pending = {"spoken": spoken, "t0": t0, "accepted": accepted, "rejected": rejected}
         for attempt in range(MAX_ATTEMPTS):
@@ -232,6 +292,8 @@ class Session:
             retry = False
             async for chunk in self.llm.stream(self.system, self.messages):
                 out = filt.feed(chunk)
+                if filt.tags and self.mode == "server":
+                    filt.tags.clear()  # tags are ignored in server mode; the filter just keeps them silent
                 if filt.tags:
                     a, r = self._apply_tags(filt.tags, candidates)
                     accepted += a

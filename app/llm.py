@@ -40,6 +40,76 @@ class ClaudeLLM:
                 yield text
 
 
+class OpenAICompatLLM:
+    """Any OpenAI-compatible chat endpoint: LM Studio, Ollama, llama.cpp, or Gemini's compatibility API.
+
+    Small local models and many chat templates (Gemma included) don't accept system messages in the
+    middle of a conversation, so per-turn game state is folded into the detective's user message.
+    """
+
+    def __init__(self, base_url: str | None = None, model: str | None = None, api_key: str | None = None):
+        import httpx
+
+        self.base_url = (base_url or os.getenv("OPENAI_BASE_URL", "http://127.0.0.1:1234/v1")).rstrip("/")
+        self.model = model or os.getenv("OPENAI_MODEL", "local-model")
+        self.api_key = api_key or os.getenv("OPENAI_API_KEY", "lm-studio")
+        self.max_tokens = int(os.getenv("OPENAI_MAX_TOKENS", "200"))
+        self.http = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=5.0))
+
+    @staticmethod
+    def to_chat(system: str, messages: list[dict]) -> list[dict]:
+        out = [{"role": "system", "content": system}]
+        for m in messages:
+            if m["role"] == "system":
+                # Attach the game state to the user turn it follows.
+                out[-1] = {**out[-1], "content": f"{out[-1]['content']}\n\n({m['content']})"}
+            elif out[-1]["role"] == m["role"]:
+                out[-1] = {**out[-1], "content": f"{out[-1]['content']}\n{m['content']}"}
+            else:
+                out.append({"role": m["role"], "content": m["content"]})
+        return out
+
+    async def stream(self, system: str, messages: list[dict]) -> AsyncIterator[str]:
+        import json
+
+        body = {"model": self.model, "messages": self.to_chat(system, messages), "stream": True,
+                "max_tokens": self.max_tokens, "temperature": 0.8}
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        async with self.http.stream("POST", f"{self.base_url}/chat/completions", json=body, headers=headers) as r:
+            if r.status_code != 200:
+                raise RuntimeError(f"LLM endpoint returned {r.status_code}: {(await r.aread())[:300]!r}")
+            async for line in r.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    delta = json.loads(data)["choices"][0].get("delta") or {}
+                except (json.JSONDecodeError, KeyError, IndexError):
+                    continue
+                if delta.get("content"):  # reasoning tokens, if any, arrive in other fields and are skipped
+                    yield delta["content"]
+
+
+def make_llm() -> "LLM":
+    """Pick the backend from LLM_BACKEND: claude (default) or openai (LM Studio, Gemini, ...)."""
+    backend = os.getenv("LLM_BACKEND", "claude").lower()
+    if backend == "openai":
+        return OpenAICompatLLM()
+    return ClaudeLLM()
+
+
+def default_mode() -> str:
+    """Small models act out server decisions; strong models judge concessions themselves."""
+    return os.getenv("CONCESSION_MODE") or ("server" if os.getenv("LLM_BACKEND", "claude").lower() == "openai" else "model")
+
+
+async def complete(llm: "LLM", system: str, messages: list[dict]) -> str:
+    """Non-streaming convenience wrapper used by evals."""
+    return "".join([t async for t in llm.stream(system, messages)]).strip()
+
+
 class ScriptedLLM:
     """Deterministic stand-in for tests and offline demos.
 
